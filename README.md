@@ -1,5 +1,7 @@
 # Remote Desktop
 
+[![ci](https://github.com/LifeAyush/remote-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/LifeAyush/remote-desktop/actions/workflows/ci.yml)
+
 A web console for one Docker host. It shows live CPU, memory and processes, manages containers, streams their logs, and opens a real shell inside any running container from the browser.
 
 React + MUI frontend, FastAPI backend on the Docker socket, nginx in front. One `docker compose up` runs it.
@@ -93,3 +95,7 @@ Aniket Mohanty (Cole-Randolph) worked on the original frontend integration.
 ## License
 
 MIT
+
+---
+
+Building something similar, or stuck on Docker tooling or WebSocket terminals? Happy to dig in with you: [grab 30 min](https://cal.com/ayush-patil-s2zg3v/30min).
