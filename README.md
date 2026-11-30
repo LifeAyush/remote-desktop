@@ -23,6 +23,8 @@ Anything that can reach the Docker socket is root on the host, so:
 - **Environment values stay on the server.** The API returns variable names only, never their values.
 - **Validated input.** Container names, image references, environment variable names and port ranges are checked before Docker sees them.
 
+These claims are checked by [backend/tests/test_safety.py](backend/tests/test_safety.py), which runs without a Docker daemon (the demo runtime, plus a fake Docker client for the protected-container and localhost-binding checks).
+
 Put it behind your own VPN or SSH tunnel if you need it beyond localhost.
 
 ## Run it
