@@ -33,6 +33,7 @@ ROUTES = [
     ("delete", "/api/tasks/abc", None),
     ("post", "/api/tasks/abc/stop", None),
     ("get", "/api/tasks/abc/logs", None),
+    ("get", "/api/audit", None),
     ("get", "/api/images", None),
     ("post", "/api/images/pull", {"ref": "busybox:1.36"}),
 ]
@@ -51,7 +52,7 @@ def test_route_table_is_covered(client):
 
     api_routes = {(m.lower(), r.path) for r in app.routes if getattr(r, "path", "").startswith("/api") for m in r.methods - {"HEAD"}}
     templates = {p for _, p in api_routes}
-    exercised = {"/api/session", "/api/metrics/system", "/api/metrics/processes", "/api/tasks", "/api/tasks/{task_id}",
+    exercised = {"/api/session", "/api/metrics/system", "/api/metrics/processes", "/api/audit", "/api/tasks", "/api/tasks/{task_id}",
                  "/api/tasks/{task_id}/{action}", "/api/tasks/{task_id}/logs", "/api/images", "/api/images/pull"}
     assert templates == exercised
 
