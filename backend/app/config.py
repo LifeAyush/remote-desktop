@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Host ports for new containers are bound to this address.
     PUBLISH_HOST: str = "127.0.0.1"
 
+    # JSON-lines audit file for destructive actions. Empty means stdout.
+    AUDIT_LOG_PATH: str = ""
+
     STATS_INTERVAL: float = 2.0
     PROCESS_LIMIT: int = 60
 
