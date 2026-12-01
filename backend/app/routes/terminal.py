@@ -31,12 +31,15 @@ AUTH_TIMEOUT = 5.0
 @router.websocket("/ws/terminal/{task_id}")
 async def terminal(ws: WebSocket, task_id: str):
     await ws.accept()
+    audit = ws.app.state.audit
+    ip = ws.client.host if ws.client else None
     try:
         first = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT))
     except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
         await ws.close(code=4401, reason="auth required")
         return
     if first.get("type") != "auth" or not token_matches(first.get("token"), get_settings()):
+        audit.record("terminal.open", task_id, "denied", ip)
         await ws.close(code=4401, reason="invalid token")
         return
 
@@ -44,10 +47,12 @@ async def terminal(ws: WebSocket, task_id: str):
     try:
         shell = await run_in_threadpool(runtime.open_shell, task_id)
     except (NotFound, Conflict) as exc:
+        audit.record("terminal.open", task_id, "denied" if isinstance(exc, Conflict) else "error", ip)
         await ws.send_text(f"\r\n\x1b[31m{exc}\x1b[0m\r\n")
         await ws.close(code=4404 if isinstance(exc, NotFound) else 4409, reason=str(exc)[:120])
         return
 
+    audit.record("terminal.open", task_id, "ok", ip)
     loop = asyncio.get_running_loop()
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
@@ -79,6 +84,7 @@ async def terminal(ws: WebSocket, task_id: str):
                 logger.warning("terminal session ended with %r", t.exception())
     finally:
         in_task.cancel()
+        audit.record("terminal.close", task_id, "ok", ip)
         shell.close()
         out_task.cancel()
         try:
