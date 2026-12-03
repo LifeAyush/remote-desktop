@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app import metrics
 from app.audit import AuditLog
 from app.config import get_settings
+from app.ratelimit import FailureLimiter
 from app.routes import api, terminal
 from app.runtime.base import BadRequest, Conflict, NotFound
 
@@ -29,6 +30,7 @@ def build_runtime(settings):
 async def lifespan(app: FastAPI):
     settings = get_settings()
     app.state.audit = AuditLog(settings.AUDIT_LOG_PATH)
+    app.state.auth_limiter = FailureLimiter(settings.AUTH_MAX_FAILURES, settings.AUTH_FAILURE_WINDOW)
     app.state.runtime = build_runtime(settings)
     app.state.runtime.start()
     metrics.prime()
