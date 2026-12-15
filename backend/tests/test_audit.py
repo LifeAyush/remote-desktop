@@ -90,8 +90,8 @@ def test_terminal_bad_token_logged_as_denied(client):
         ws.send_text(json.dumps({"type": "auth", "token": "wrong"}))
         with pytest.raises(Exception):
             ws.receive_text()
-    [e] = entries(client)
-    assert (e["action"], e["outcome"]) == ("terminal.open", "denied")
+    got = {(e["action"], e["outcome"]) for e in entries(client)}
+    assert got == {("terminal.open", "denied"), ("auth.fail", "denied")}
 
 
 def test_limit_and_newest_first(client):

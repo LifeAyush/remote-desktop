@@ -3,6 +3,7 @@
 Protocol:
   client -> server, JSON text frames:
     {"type": "auth", "token": "..."}          must be the first frame, within 5 s
+                                              (close code 4429 if the client is rate-limited)
     {"type": "input", "data": "ls\\r"}
     {"type": "resize", "cols": 120, "rows": 40}
   server -> client: text frames with raw terminal output.
@@ -18,7 +19,7 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
-from app.auth import token_matches
+from app.auth import note_failure, token_matches
 from app.config import get_settings
 from app.runtime.base import Conflict, NotFound
 
@@ -33,6 +34,10 @@ async def terminal(ws: WebSocket, task_id: str):
     await ws.accept()
     audit = ws.app.state.audit
     ip = ws.client.host if ws.client else None
+    limiter = ws.app.state.auth_limiter
+    if limiter.retry_after(ip or "unknown"):
+        await ws.close(code=4429, reason="too many failed attempts")
+        return
     try:
         first = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT))
     except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
@@ -40,6 +45,7 @@ async def terminal(ws: WebSocket, task_id: str):
         return
     if first.get("type") != "auth" or not token_matches(first.get("token"), get_settings()):
         audit.record("terminal.open", task_id, "denied", ip)
+        note_failure(ws.app, ip or "unknown", f"terminal:{task_id}")
         await ws.close(code=4401, reason="invalid token")
         return
 

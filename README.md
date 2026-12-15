@@ -15,18 +15,33 @@ React + MUI frontend, FastAPI backend on the Docker socket, nginx in front. One 
 
 ## Safety
 
-Anything that can reach the Docker socket is root on the host, so:
+Anything that can reach the Docker socket is root on the host, so this console is built as a single-operator tool and kept small.
 
-- **Token on every call.** Every API call needs `Authorization: Bearer <API_TOKEN>`. The terminal sends the token in its first WebSocket frame, never in the URL, so it stays out of access logs. The browser keeps it in `sessionStorage`.
-- **Nothing exposed beyond localhost.** The backend is not published. Only nginx is, on `127.0.0.1:8080`. Ports you publish for new containers also bind to `127.0.0.1`.
-- **The stack protects itself.** Its own containers carry `rdc.protected=true`, and the API refuses to stop, kill, restart or remove them.
-- **Environment values stay on the server.** The API returns variable names only, never their values.
-- **Audit trail.** Every create, start, stop, restart, kill, remove and terminal open/close is recorded (see [Audit log](#audit-log)).
-- **Validated input.** Container names, image references, environment variable names and port ranges are checked before Docker sees them.
+### Safety model
 
-These claims are checked by [backend/tests/test_safety.py](backend/tests/test_safety.py), which runs without a Docker daemon (the demo runtime, plus a fake Docker client for the protected-container and localhost-binding checks).
+**Assumed.** One trusted operator (or a small team sharing one token), reaching the console over localhost, a VPN or an SSH tunnel. The token is a shared secret, long and random, and the host running Docker is not already compromised.
 
-Put it behind your own VPN or SSH tunnel if you need it beyond localhost.
+| Control | What it protects against |
+| --- | --- |
+| **Token on every call.** Every API call needs `Authorization: Bearer <API_TOKEN>`. The terminal sends it in its first WebSocket frame, never in the URL, so it stays out of access logs. The browser keeps it in `sessionStorage`. | Anyone who can reach the port but doesn't hold the token. |
+| **Rate-limited failed auth.** After `AUTH_MAX_FAILURES` failed attempts (default 5) from one client IP inside `AUTH_FAILURE_WINDOW` seconds (default 60), that IP gets `429` with `Retry-After` (WebSocket close code `4429`) until the oldest failure ages out. API and terminal share one budget. Only failures count; successful requests are never limited. While blocked, even the correct token is refused. `AUTH_MAX_FAILURES=0` turns it off. | Online guessing of the token. |
+| **Nothing exposed beyond localhost.** The backend is not published. Only nginx is, on `127.0.0.1:8080`. Ports you publish for new containers also bind to `127.0.0.1`. | Reaching the console, or a container you started, from the network. |
+| **The stack protects itself.** Its own containers carry `rdc.protected=true`, and the API refuses to stop, kill, restart or remove them. | Locking yourself out, or a stolen session taking the console down. |
+| **Environment values stay on the server.** The API returns variable names only, never their values. | Secrets leaking through the API, the browser or a screenshot. |
+| **Validated input.** Container names, image references, environment variable names and port ranges are checked before Docker sees them. | Malformed or malicious values reaching the Docker API. |
+| **Audit trail.** Every create, start, stop, restart, kill, remove, terminal open/close and failed auth is recorded (see [Audit log](#audit-log)). | Not knowing who did what, or that someone is guessing. |
+
+**Out of scope.**
+
+- Multiple users, roles or per-user permissions: there is one token.
+- A compromised token. Anyone holding it can open a root-equivalent shell in any non-protected container. Rotate it by changing `API_TOKEN` and restarting.
+- Defending a host that is already compromised, or the Docker daemon itself.
+- TLS. Terminate it in your VPN, tunnel or reverse proxy.
+- Distributed brute force. The limit is per IP and held in memory, so a restart clears it.
+- Per-client limits behind the bundled nginx: the backend sees nginx's address, so all browsers share one failure budget, and a burst of bad attempts locks everyone out for the window. Forward the real client IP if you need them told apart.
+- The terminal itself: a shell in a container can do whatever that container can.
+
+These claims are checked by [backend/tests/test_safety.py](backend/tests/test_safety.py) and [backend/tests/test_ratelimit.py](backend/tests/test_ratelimit.py), which run without a Docker daemon (the demo runtime, plus a fake Docker client for the protected-container and localhost-binding checks).
 
 ## Audit log
 
@@ -36,14 +51,14 @@ Each destructive or privileged action writes exactly one JSON line:
 {"ts": "2026-12-01T09:14:03.221+00:00", "action": "kill", "container": "3f2a9c1b7d10", "outcome": "denied", "client_ip": "172.18.0.4"}
 ```
 
-- `action`: `create`, `start`, `stop`, `restart`, `kill`, `remove`, `terminal.open`, `terminal.close`.
+- `action`: `create`, `start`, `stop`, `restart`, `kill`, `remove`, `terminal.open`, `terminal.close`, `auth.fail` (a bad or missing token; `container` is `api` or `terminal:<id>`) and `auth.blocked` (written once, when a client hits the rate limit).
 - `container`: the container id from the URL, or the requested name for `create`.
 - `outcome`: `ok`, `denied` (a protected stack container, or a bad terminal token) or `error` (for example, unknown container).
 - Only those five fields are written. Tokens and environment values are never passed to the logger.
 - Entries go to stdout by default. Set `AUDIT_LOG_PATH=/path/audit.jsonl` to append to a file instead.
 - `GET /api/audit?limit=100` (token required) returns the newest entries first. It serves the last 1000 entries held in memory, so it is empty after a restart; the file is the durable record.
 - Behind the bundled nginx, `client_ip` is nginx's address, not the browser's.
-- Reads (list, inspect, logs) and requests rejected for a missing token are not audited.
+- Reads (list, inspect, logs) are not audited. Requests refused with `429` are not logged individually, so an attacker can't grow the log.
 
 Tests: [backend/tests/test_audit.py](backend/tests/test_audit.py).
 

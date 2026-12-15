@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # JSON-lines audit file for destructive actions. Empty means stdout.
     AUDIT_LOG_PATH: str = ""
 
+    # Failed token attempts per client IP: after AUTH_MAX_FAILURES inside
+    # AUTH_FAILURE_WINDOW seconds the client gets 429 until the window passes.
+    # 0 disables the limit.
+    AUTH_MAX_FAILURES: int = Field(default=5, ge=0)
+    AUTH_FAILURE_WINDOW: float = Field(default=60.0, gt=0)
+
     STATS_INTERVAL: float = 2.0
     PROCESS_LIMIT: int = 60
 
