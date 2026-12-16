@@ -76,8 +76,11 @@ def test_successes_are_not_counted(client, clock):
     assert client.get("/api/tasks", headers=AUTH).status_code == 200
 
 
-def test_missing_header_counts_as_a_failure(client, clock):
-    assert [client.get("/api/tasks").status_code for _ in range(4)] == [401, 401, 401, 429]
+def test_requests_without_a_token_cannot_lock_the_operator_out(client, clock):
+    """Any web page can make the operator's browser send these."""
+    for headers in ({}, {"Authorization": "Basic dXNlcjpwYXNz"}, {"Authorization": "Bearer "}):
+        assert [client.get("/api/tasks", headers=headers).status_code for _ in range(4)] == [401] * 4
+    assert client.get("/api/tasks", headers=AUTH).status_code == 200
 
 
 def test_failures_and_the_block_are_audited(client, clock):
@@ -99,6 +102,22 @@ def test_websocket_failures_are_limited(client, clock):
     web = task_by_name(client, "web")
     assert [ws_auth(client, web["id"], "wrong") for _ in range(3)] == [4401] * 3
     assert ws_auth(client, web["id"], TOKEN) == 4429
+
+
+def test_sockets_opened_before_the_limit_get_no_extra_guesses(client, clock):
+    sockets = [client.websocket_connect("/ws/terminal/web") for _ in range(8)]
+    opened = [s.__enter__() for s in sockets]
+    codes = []
+    try:
+        for ws in opened:
+            ws.send_text(json.dumps({"type": "auth", "token": "wrong"}))
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+            codes.append(exc.value.code)
+    finally:
+        for s in sockets:
+            s.__exit__(None, None, None)
+    assert codes == [4401] * 3 + [4429] * 5
 
 
 def test_websocket_and_http_share_one_budget(client, clock):

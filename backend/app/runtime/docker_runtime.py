@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 MANAGED_LABEL = "rdc.managed"
 PROTECTED_LABEL = "rdc.protected"
+# A container name, or a full or short ID.
+CONTAINER_REF_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}\Z")
 SHELL_CMD = ["/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"]
 
 
@@ -73,6 +76,9 @@ class DockerShell(Shell):
         self.exec_id = exec_id
         self.sock = sock
         self.raw: socket.socket = getattr(sock, "_sock", sock)
+        # The SDK leaves its 60 s request timeout on this socket, which would end
+        # any shell that stays quiet for a minute.
+        self.raw.settimeout(None)
 
     def read(self) -> bytes:
         try:
@@ -115,6 +121,8 @@ class DockerRuntime(ContainerRuntime):
 
     def start(self) -> None:
         self.client.ping()
+        # Inside a container the local hostname is just the container ID.
+        self.host = self.client.info().get("Name") or self.host
         self._thread = threading.Thread(target=self._sample_loop, name="stats-sampler", daemon=True)
         self._thread.start()
 
@@ -126,7 +134,7 @@ class DockerRuntime(ContainerRuntime):
     def _sample_loop(self) -> None:
         while not self._stop.is_set():
             try:
-                running = self.client.containers.list(filters={"status": "running"})
+                running = self.client.containers.list(filters={"status": "running"}, ignore_removed=True)
                 results = self._pool.map(self._sample_one, running)
                 self._stats = {cid: s for cid, s in results if s is not None}
             except Exception as exc:
@@ -145,6 +153,8 @@ class DockerRuntime(ContainerRuntime):
     # -- tasks ---------------------------------------------------------------
 
     def _container(self, task_id: str):
+        if not CONTAINER_REF_RE.match(task_id):
+            raise NotFound("not a container name or ID")
         try:
             return self.client.containers.get(task_id)
         except DockerNotFound:
@@ -180,7 +190,7 @@ class DockerRuntime(ContainerRuntime):
         )
 
     def list_tasks(self) -> List[Task]:
-        return [self._task(c) for c in self.client.containers.list(all=True)]
+        return [self._task(c) for c in self.client.containers.list(all=True, ignore_removed=True)]
 
     def get_task(self, task_id: str) -> Task:
         return self._task(self._container(task_id))
@@ -246,11 +256,10 @@ class DockerRuntime(ContainerRuntime):
             raise BadRequest(f"image {spec.image} is not on this host; pull it first")
         ports = {f"{p.container_port}/tcp": (self.publish_host, p.host_port) for p in spec.ports}
         try:
-            c = self.client.containers.run(
+            c = self.client.containers.create(
                 spec.image,
                 command=spec.command or None,
                 name=spec.name,
-                detach=True,
                 environment=spec.env,
                 ports=ports,
                 nano_cpus=int(spec.cpus * 1e9),
@@ -260,6 +269,15 @@ class DockerRuntime(ContainerRuntime):
         except APIError as exc:
             msg = exc.explanation or str(exc)
             raise Conflict(msg) if exc.status_code == 409 else BadRequest(msg)
+        try:
+            c.start()
+        except APIError as exc:
+            # For example a host port already in use. Do not leave a dead container holding the name.
+            try:
+                c.remove(force=True)
+            except APIError as cleanup:
+                logger.warning("could not remove %s after a failed start: %s", spec.name, cleanup)
+            raise BadRequest(exc.explanation or str(exc))
         c.reload()
         return self._task(c)
 
@@ -267,10 +285,14 @@ class DockerRuntime(ContainerRuntime):
 
     def open_shell(self, task_id: str) -> Shell:
         c = self._container(task_id)
+        self._guard(self._task(c), "shell")
         if c.status != "running":
             raise Conflict(f"{c.name} is not running")
-        exec_id = self.api.exec_create(
-            c.id, SHELL_CMD, stdin=True, tty=True, environment={"TERM": "xterm-256color"}
-        )["Id"]
-        sock = self.api.exec_start(exec_id, tty=True, socket=True)
+        try:
+            exec_id = self.api.exec_create(
+                c.id, SHELL_CMD, stdin=True, tty=True, environment={"TERM": "xterm-256color"}
+            )["Id"]
+            sock = self.api.exec_start(exec_id, tty=True, socket=True)
+        except APIError as exc:
+            raise Conflict(exc.explanation or str(exc))
         return DockerShell(self.api, exec_id, sock)
