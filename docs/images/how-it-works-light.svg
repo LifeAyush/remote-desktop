@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 290" width="960" height="290" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#59636e"/></marker></defs>
+<rect width="960" height="290" fill="#ffffff"/>
+<rect x="148" y="24" width="452" height="242" rx="10" fill="none" stroke="#d1d9e0" stroke-dasharray="5 5"/>
+<text x="164" y="48" font-size="14" font-weight="600" fill="#59636e">the console's own containers</text>
+<rect x="10" y="104" width="96" height="64" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="58.0" y="141.0" font-size="14" text-anchor="middle" fill="#1f2328">Browser</text>
+<rect x="172" y="104" width="136" height="64" rx="8" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="240.0" y="131.5" font-size="14" text-anchor="middle" fill="#1f2328">nginx</text>
+<text x="240.0" y="150.5" font-size="14" text-anchor="middle" fill="#1f2328">web page</text>
+<rect x="352" y="76" width="224" height="120" rx="8" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="464.0" y="112.5" font-size="14" text-anchor="middle" fill="#1f2328">FastAPI backend</text>
+<text x="464.0" y="131.5" font-size="14" text-anchor="middle" fill="#1f2328">1. check the token</text>
+<text x="464.0" y="150.5" font-size="14" text-anchor="middle" fill="#1f2328">2. refuse its own containers</text>
+<text x="464.0" y="169.5" font-size="14" text-anchor="middle" fill="#1f2328">3. call Docker</text>
+<rect x="660" y="104" width="120" height="64" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="720.0" y="131.5" font-size="14" text-anchor="middle" fill="#1f2328">Docker</text>
+<text x="720.0" y="150.5" font-size="14" text-anchor="middle" fill="#1f2328">socket</text>
+<rect x="846" y="76" width="104" height="32" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="898.0" y="97.0" font-size="14" text-anchor="middle" fill="#1f2328">web</text>
+<rect x="846" y="120" width="104" height="32" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="898.0" y="141.0" font-size="14" text-anchor="middle" fill="#1f2328">db</text>
+<rect x="846" y="164" width="104" height="32" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="898.0" y="185.0" font-size="14" text-anchor="middle" fill="#1f2328">cache</text>
+<text x="240" y="190" font-size="13" text-anchor="middle" fill="#59636e">127.0.0.1:8080</text>
+<text x="464" y="218" font-size="13" text-anchor="middle" fill="#59636e">not published</text>
+<text x="720" y="190" font-size="13" text-anchor="middle" fill="#59636e">root on the host</text>
+<text x="898" y="216" font-size="13" text-anchor="middle" fill="#59636e">your containers</text>
+<path d="M106 136H171" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M308 136H351" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M576 136H659" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M780 136L845 92" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M780 136L845 136" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M780 136L845 180" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>
