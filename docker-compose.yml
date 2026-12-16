@@ -13,6 +13,10 @@ services:
     environment:
       API_TOKEN: ${API_TOKEN:?set API_TOKEN first, see the comment at the top of this file}
       RUNTIME: ${RUNTIME:-docker}
+      AUTH_MAX_FAILURES: ${AUTH_MAX_FAILURES:-5}
+      AUTH_FAILURE_WINDOW: ${AUTH_FAILURE_WINDOW:-60}
+      AUDIT_LOG_PATH: ${AUDIT_LOG_PATH:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-[]}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     # See host processes, not just the backend's own, on the monitoring page.

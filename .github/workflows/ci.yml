@@ -50,6 +50,7 @@ jobs:
         run: |
           curl -fsS http://127.0.0.1:8080/health
           curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl -fsSI http://127.0.0.1:8080/ | grep -qi '^x-frame-options: DENY'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/tasks)" = 401
           # the stack's own containers are listed and marked protected
           curl -fsS -H "Authorization: Bearer $API_TOKEN" http://127.0.0.1:8080/api/tasks | grep -q '"protected":true'
