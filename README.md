@@ -4,6 +4,8 @@ A web console for one Docker host: live CPU and memory, container management, lo
 
 Despite the name, it does not share a screen. It controls the containers on a machine.
 
+It started in May 2025 as a hackathon project, and our team won the Anakin company hackathon with it.
+
 **This console has access to the Docker socket, which is effectively root on the host.** Treat its token like a root password. It is built for one trusted person and is only published on `127.0.0.1` by default. Read [Safety](#safety) before you run it anywhere else.
 
 **Status: [v1.0.0](https://github.com/LifeAyush/remote-desktop/releases/tag/v1.0.0).** It has one shared token and no user accounts. If you need several users or several hosts, look at [Portainer](https://github.com/portainer/portainer).
