@@ -1,4 +1,4 @@
-"""Tests for the claims in the README's Safety section.
+"""Tests for the claims in docs/safety.md.
 
 Everything here runs against the in-memory demo runtime or a fake Docker client,
 so no Docker daemon is needed.
