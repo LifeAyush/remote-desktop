@@ -1,11 +1,15 @@
 import os
+import re
 import threading
 import time
 from typing import Dict, List
 
 import psutil
 
-CONTAINER_MARKERS = ("docker", "containerd", "kubepods", "libpod")
+# Container runtimes put the 64-character container ID in the cgroup path. Names
+# such as "docker" are no guide: docker.service is a host process.
+CONTAINER_CGROUP_RE = re.compile(r"[0-9a-f]{64}")
+IN_CONTAINER = os.path.exists("/.dockerenv")
 
 
 def prime() -> None:
@@ -66,7 +70,14 @@ def _kind(pid: int) -> str:
             cgroup = f.read()
     except OSError:
         return "system"
-    return "container" if any(m in cgroup for m in CONTAINER_MARKERS) else "system"
+    return "container" if in_container(cgroup, IN_CONTAINER) else "system"
+
+
+def in_container(cgroup: str, self_in_container: bool) -> bool:
+    if CONTAINER_CGROUP_RE.search(cgroup):
+        return True
+    # cgroup v2 paths are relative to our own namespace, so "/" is this container.
+    return self_in_container and cgroup.strip() == "0::/"
 
 
 def processes(limit: int) -> List[Dict]:
