@@ -46,7 +46,9 @@ async def terminal(ws: WebSocket, task_id: str):
         return
     try:
         first = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT))
-    except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
+    except WebSocketDisconnect:
+        return
+    except (asyncio.TimeoutError, ValueError):
         await ws.close(code=4401, reason="auth required")
         return
     if not isinstance(first, dict) or first.get("type") != "auth":
@@ -108,10 +110,11 @@ async def terminal(ws: WebSocket, task_id: str):
     finally:
         in_task.cancel()
         audit.record("terminal.close", task_id, "ok", ip)
-        shell.close()
         out_task.cancel()
+        # Not awaited: this must run even if the session itself is being cancelled.
+        loop.run_in_executor(None, shell.close)
         reader.shutdown(wait=False)
         try:
             await ws.close(code=1000, reason="shell exited")
-        except RuntimeError:
-            pass
+        except (RuntimeError, WebSocketDisconnect):
+            pass  # the browser already left

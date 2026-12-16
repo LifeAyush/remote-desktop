@@ -11,7 +11,7 @@ React + MUI frontend, FastAPI backend on the Docker socket, nginx in front. One 
 - **Monitoring.** Host CPU (user, system, idle), memory, load and uptime every 2 s, with a rolling chart. The process list shows top processes by CPU, can be sorted and filtered, and is split into host and in-container processes. With Docker Desktop, "host" means Docker's Linux VM, not your Mac or PC.
 - **Containers.** Every container on the host, with live CPU and memory, refreshed every 3 s. You can start, stop, restart, kill and remove containers. Kill and remove ask for confirmation first. The last 500 log lines can be followed (refreshed every 3 s), copied or downloaded.
 - **New container.** Pick a local image or pull one, then set the name, CPU and memory limits, command, environment variables and published ports. Review before anything starts.
-- **Terminal.** An `xterm.js` session over a WebSocket into `docker exec` with a real TTY: bash if the image has it, otherwise sh. Images without a shell cannot be opened. Resizing works.
+- **Terminal.** An `xterm.js` session over a WebSocket into `docker exec` with a real TTY: bash if the image has it, otherwise sh. Images without a shell cannot be opened. Closing the tab ends the shell, though a full-screen program such as `vim` may keep running in the container. Resizing works.
 
 ## Safety
 

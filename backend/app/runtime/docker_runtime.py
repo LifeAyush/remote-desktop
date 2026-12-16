@@ -3,6 +3,7 @@ import os
 import re
 import socket
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
@@ -96,7 +97,16 @@ class DockerShell(Shell):
             logger.debug("resize failed: %s", exc)
 
     def close(self) -> None:
-        for fn in (lambda: self.raw.shutdown(socket.SHUT_RDWR), self.raw.close, self.sock.close):
+        # Docker leaves the shell running when the connection drops, so end it first:
+        # Ctrl-C for a half-typed line or running command, a moment for the shell to
+        # take the terminal back, then Ctrl-D (twice: bash refuses the first if jobs
+        # are stopped). MSG_DONTWAIT: a stuck container must not hold this up.
+        def hang_up():
+            self.raw.send(b"\x03", socket.MSG_DONTWAIT)
+            time.sleep(0.3)
+            self.raw.send(b"\x04\x04", socket.MSG_DONTWAIT)
+
+        for fn in (hang_up, lambda: self.raw.shutdown(socket.SHUT_RDWR), self.raw.close, self.sock.close):
             try:
                 fn()
             except Exception:

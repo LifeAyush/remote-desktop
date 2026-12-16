@@ -46,6 +46,15 @@ def test_close_unblocks_a_waiting_read():
     assert shell.read() == b""
 
 
+def test_close_ends_the_shell_left_in_the_container():
+    ours, daemon = socket.socketpair()
+    DockerShell(MagicMock(), "exec", ours).close()
+    sent = b""
+    while chunk := daemon.recv(16):
+        sent += chunk
+    assert sent == b"\x03\x04\x04"
+
+
 CID = "3f2a9c1b7d10" + "ab" * 26
 
 
