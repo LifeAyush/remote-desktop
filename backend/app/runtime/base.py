@@ -1,3 +1,4 @@
+import socket
 from abc import ABC, abstractmethod
 from typing import List
 
@@ -39,6 +40,7 @@ class ContainerRuntime(ABC):
     """Everything the API needs from a container engine. Methods block."""
 
     name: str
+    host: str = socket.gethostname()
 
     @abstractmethod
     def list_tasks(self) -> List[Task]: ...
@@ -74,6 +76,9 @@ class ContainerRuntime(ABC):
         """Stop background work and release clients."""
 
     def _guard(self, task: Task, action: str) -> None:
-        if task.protected and action in ("stop", "kill", "restart", "remove"):
-            done = {"stop": "stopped", "kill": "killed", "restart": "restarted", "remove": "removed"}[action]
+        """Refuse anything that could take the console down or read its token."""
+        done = {
+            "stop": "stopped", "kill": "killed", "restart": "restarted", "remove": "removed", "shell": "opened in a terminal",
+        }.get(action)
+        if task.protected and done:
             raise Conflict(f"{task.name} is part of this stack and cannot be {done} from the UI")

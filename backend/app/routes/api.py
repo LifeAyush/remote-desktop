@@ -1,4 +1,3 @@
-import socket
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -39,7 +38,7 @@ async def audit_entries(request: Request, limit: int = Query(100, ge=1, le=1000)
 
 @router.get("/session")
 async def session(request: Request):
-    return {"runtime": runtime(request).name, "host": socket.gethostname()}
+    return {"runtime": runtime(request).name, "host": runtime(request).host}
 
 
 @router.get("/metrics/system")

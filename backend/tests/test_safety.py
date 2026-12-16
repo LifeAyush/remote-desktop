@@ -3,15 +3,20 @@
 Everything here runs against the in-memory demo runtime or a fake Docker client,
 so no Docker daemon is needed.
 """
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from docker.errors import APIError
+from starlette.websockets import WebSocketDisconnect
 
-from app.runtime.base import Conflict
+from app.runtime.base import BadRequest, Conflict, NotFound
+from app.config import Settings
+from app.routes import api
 from app.runtime.docker_runtime import PROTECTED_LABEL, DockerRuntime
 from app.schemas import CreateTask
-from tests.conftest import AUTH, task_by_name
+from tests.conftest import AUTH, TOKEN, task_by_name
 
 GOOD = {"name": "ok", "image": "nginx:1.27-alpine"}
 
@@ -48,9 +53,7 @@ BAD_AUTH = [
 
 def test_route_table_is_covered(client):
     """Fails if someone adds an /api route without adding it to ROUTES."""
-    from app.main import app
-
-    api_routes = {(m.lower(), r.path) for r in app.routes if getattr(r, "path", "").startswith("/api") for m in r.methods - {"HEAD"}}
+    api_routes = {(m.lower(), r.path) for r in api.router.routes for m in r.methods - {"HEAD"}}
     templates = {p for _, p in api_routes}
     exercised = {"/api/session", "/api/metrics/system", "/api/metrics/processes", "/api/audit", "/api/tasks", "/api/tasks/{task_id}",
                  "/api/tasks/{task_id}/{action}", "/api/tasks/{task_id}/logs", "/api/images", "/api/images/pull"}
@@ -213,6 +216,27 @@ def test_docker_runtime_refuses_to_remove_labelled_containers():
     c.remove.assert_not_called()
 
 
+def test_docker_runtime_refuses_a_shell_in_the_stack():
+    """That shell would hand over API_TOKEN and the Docker socket."""
+    rt = docker_runtime(fake_container("rdc-backend", {PROTECTED_LABEL: "true"}))
+    with pytest.raises(Conflict):
+        rt.open_shell("c0ffee")
+    rt.api.exec_create.assert_not_called()
+
+
+@pytest.mark.parametrize("ref", ["", "..", "../images", "a/b", "a?b", "a b", "a\n", "-x", "a" * 256])
+def test_docker_runtime_rejects_bad_container_refs(ref):
+    rt = docker_runtime(fake_container("x", {}))
+    with pytest.raises(NotFound):
+        rt.get_task(ref)
+    rt.client.containers.get.assert_not_called()
+
+
+@pytest.mark.parametrize("ref", ["web", "c0ffee", "c0ffee" + "0" * 58, "my_app-web.1"])
+def test_docker_runtime_accepts_names_and_ids(ref):
+    docker_runtime(fake_container("x", {})).get_task(ref)
+
+
 def test_docker_runtime_protects_its_own_container_without_a_label():
     c = fake_container("backend", {}, cid="abc123" + "0" * 58)
     rt = docker_runtime(c, own_id="abc123")
@@ -266,9 +290,75 @@ def test_docker_runtime_env_names_only():
 def test_published_ports_bind_to_localhost_by_default():
     client = MagicMock()
     client.images.get.return_value = SimpleNamespace()
-    run = client.containers.run
+    run = client.containers.create
     run.return_value = fake_container("web2", {"rdc.managed": "true"})
     rt = DockerRuntime(client=client)
     rt.create_task(CreateTask(**GOOD, ports=[{"container_port": 80, "host_port": 18080}]))
     assert run.call_args.kwargs["ports"] == {"80/tcp": ("127.0.0.1", 18080)}
     assert run.call_args.kwargs["labels"] == {"rdc.managed": "true"}
+
+
+def test_a_container_that_fails_to_start_is_removed():
+    client = MagicMock()
+    c = client.containers.create.return_value
+    c.start.side_effect = APIError("port is already allocated")
+    with pytest.raises(BadRequest, match="already allocated"):
+        DockerRuntime(client=client).create_task(CreateTask(**GOOD))
+    c.remove.assert_called_once_with(force=True)
+
+
+# -- rejected input is not repeated back --------------------------------------
+
+def test_validation_errors_do_not_echo_env_values(client):
+    res = create(client, env={"BAD-KEY": "s3cr3t-value"})
+    assert res.status_code == 422
+    assert "BAD-KEY" in res.json()["detail"]
+    assert "s3cr3t-value" not in res.text
+
+
+def test_a_rejected_token_is_not_printed_at_startup():
+    with pytest.raises(ValueError) as exc:
+        Settings(API_TOKEN="sh0rt")
+    assert "sh0rt" not in str(exc.value)
+
+
+@pytest.mark.parametrize("path", ["/openapi.json", "/docs", "/redoc"])
+def test_no_schema_or_docs_without_a_token(client, path):
+    assert client.get(path).status_code == 404
+
+
+# -- terminal handshake -------------------------------------------------------
+
+def open_terminal(client, name, first, **headers):
+    """Send one frame and return the close code, or None if a shell opened."""
+    with client.websocket_connect(f"/ws/terminal/{task_by_name(client, name)['id']}", headers=headers) as ws:
+        ws.send_text(first)
+        try:
+            while True:
+                if "demo$ " in ws.receive_text():
+                    return None
+        except WebSocketDisconnect as exc:
+            return exc.code
+
+
+GOOD_AUTH = json.dumps({"type": "auth", "token": TOKEN})
+
+
+def test_no_terminal_in_the_stack(client):
+    assert open_terminal(client, "rdc-backend", GOOD_AUTH) == 4409
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://testserver.evil.example", "http://testserver:81", "null", ""])
+def test_terminal_refuses_other_origins(client, origin):
+    assert open_terminal(client, "web", GOOD_AUTH, origin=origin) == 4403
+
+
+@pytest.mark.parametrize("origin", ["http://testserver", "http://localhost:3000"])
+def test_terminal_accepts_same_and_configured_origins(client, origin):
+    assert open_terminal(client, "web", GOOD_AUTH, origin=origin) is None
+
+
+@pytest.mark.parametrize("first", ["[]", '"x"', "null", "not json", '{"type":"auth"}', '{"type":"auth","token":5}',
+                                   '{"type":"auth","token":"\\ud800"}'])
+def test_malformed_first_frames_are_refused_cleanly(client, first):
+    assert open_terminal(client, "web", first) == 4401

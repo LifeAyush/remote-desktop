@@ -19,7 +19,7 @@ const TerminalPage = () => {
   useEffect(() => {
     api
       .tasks()
-      .then((all) => setTasks(all.filter((t) => t.status === 'running')))
+      .then((all) => setTasks(all.filter((t) => t.status === 'running' && !t.protected)))
       .catch((err) => setError(err.message));
   }, []);
 

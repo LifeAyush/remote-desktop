@@ -3,7 +3,8 @@
 Protocol:
   client -> server, JSON text frames:
     {"type": "auth", "token": "..."}          must be the first frame, within 5 s
-                                              (close code 4429 if the client is rate-limited)
+                                              (close code 4429 if the client is rate-limited,
+                                              4403 if the page's origin is not allowed)
     {"type": "input", "data": "ls\\r"}
     {"type": "resize", "cols": 120, "rows": 40}
   server -> client: text frames with raw terminal output.
@@ -15,11 +16,12 @@ import asyncio
 import codecs
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
-from app.auth import note_failure, token_matches
+from app.auth import note_failure, origin_allowed, token_matches
 from app.config import get_settings
 from app.runtime.base import Conflict, NotFound
 
@@ -32,6 +34,10 @@ AUTH_TIMEOUT = 5.0
 @router.websocket("/ws/terminal/{task_id}")
 async def terminal(ws: WebSocket, task_id: str):
     await ws.accept()
+    settings = get_settings()
+    if not origin_allowed(ws.headers.get("origin"), ws.headers.get("host"), settings.ALLOWED_ORIGINS):
+        await ws.close(code=4403, reason="origin not allowed")
+        return
     audit = ws.app.state.audit
     ip = ws.client.host if ws.client else None
     limiter = ws.app.state.auth_limiter
@@ -40,10 +46,19 @@ async def terminal(ws: WebSocket, task_id: str):
         return
     try:
         first = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT))
-    except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
+    except WebSocketDisconnect:
+        return
+    except (asyncio.TimeoutError, ValueError):
         await ws.close(code=4401, reason="auth required")
         return
-    if first.get("type") != "auth" or not token_matches(first.get("token"), get_settings()):
+    if not isinstance(first, dict) or first.get("type") != "auth":
+        await ws.close(code=4401, reason="auth required")
+        return
+    # Checked again: sockets opened before the limit tripped must not each get a guess.
+    if limiter.retry_after(ip or "unknown"):
+        await ws.close(code=4429, reason="too many failed attempts")
+        return
+    if not token_matches(first.get("token"), settings):
         audit.record("terminal.open", task_id, "denied", ip)
         note_failure(ws.app, ip or "unknown", f"terminal:{task_id}")
         await ws.close(code=4401, reason="invalid token")
@@ -62,9 +77,13 @@ async def terminal(ws: WebSocket, task_id: str):
     loop = asyncio.get_running_loop()
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
+    # Each reader blocks until its shell prints something. On the shared pool a
+    # handful of idle terminals would use up every thread and freeze all of them.
+    reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="shell-reader")
+
     async def pump_output():
         while True:
-            chunk = await loop.run_in_executor(None, shell.read)
+            chunk = await loop.run_in_executor(reader, shell.read)
             if not chunk:
                 break
             text = decoder.decode(chunk)
@@ -91,9 +110,11 @@ async def terminal(ws: WebSocket, task_id: str):
     finally:
         in_task.cancel()
         audit.record("terminal.close", task_id, "ok", ip)
-        shell.close()
         out_task.cancel()
+        # Not awaited: this must run even if the session itself is being cancelled.
+        loop.run_in_executor(None, shell.close)
+        reader.shutdown(wait=False)
         try:
             await ws.close(code=1000, reason="shell exited")
-        except RuntimeError:
-            pass
+        except (RuntimeError, WebSocketDisconnect):
+            pass  # the browser already left

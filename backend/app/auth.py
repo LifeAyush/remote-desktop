@@ -1,13 +1,28 @@
 import secrets
-from typing import Optional
+from typing import Any, List, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.config import Settings, get_settings
 
 
-def token_matches(token: Optional[str], settings: Settings) -> bool:
-    return bool(token) and secrets.compare_digest(token.encode(), settings.API_TOKEN.encode())
+def token_matches(token: Any, settings: Settings) -> bool:
+    if not isinstance(token, str) or not token:
+        return False
+    # surrogatepass: JSON can carry lone surrogates, which plain UTF-8 refuses to encode.
+    return secrets.compare_digest(token.encode("utf-8", "surrogatepass"), settings.API_TOKEN.encode())
+
+
+def origin_allowed(origin: Optional[str], host: Optional[str], allowed: List[str]) -> bool:
+    """Browsers do not apply CORS to WebSockets, so the handshake is checked here.
+
+    Same origin or a configured origin passes. Clients that send no Origin are
+    not browsers, and still need the token.
+    """
+    if origin is None:
+        return True
+    return origin in allowed or (bool(host) and urlsplit(origin).netloc.lower() == host.lower())
 
 
 def require_token(
@@ -26,7 +41,10 @@ def require_token(
         )
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token_matches(token, settings):
-        note_failure(request.app, ip, "api")
+        # Only a presented token is a guess. Any web page can make a browser send
+        # requests without one, and counting those would let it lock the operator out.
+        if scheme.lower() == "bearer" and token:
+            note_failure(request.app, ip, "api")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="missing or invalid token",

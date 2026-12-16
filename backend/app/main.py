@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -39,7 +40,8 @@ async def lifespan(app: FastAPI):
     app.state.runtime.close()
 
 
-app = FastAPI(title="Remote Desktop API", version="1.0.0", lifespan=lifespan)
+# No OpenAPI schema or docs pages: they would be the only API routes without a token.
+app = FastAPI(title="Remote Desktop API", version="1.0.0", lifespan=lifespan, openapi_url=None)
 
 app.add_middleware(
     CORSMiddleware,
@@ -53,6 +55,14 @@ for exc_type, code in ((NotFound, 404), (Conflict, 409), (BadRequest, 400)):
         return JSONResponse(status_code=code, content={"detail": str(exc)})
 
     app.add_exception_handler(exc_type, handler)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # FastAPI's default body repeats the rejected input, which can hold env values.
+    detail = "; ".join(f"{e['loc'][-1] if e['loc'] else 'request'}: {e['msg']}" for e in exc.errors())
+    return JSONResponse(status_code=422, content={"detail": detail})
+
 
 app.include_router(api.router)
 app.include_router(terminal.router)

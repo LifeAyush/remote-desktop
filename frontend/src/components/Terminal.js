@@ -29,8 +29,9 @@ const THEME = {
 
 const CLOSE_REASONS = {
   4401: 'token rejected',
+  4403: 'this page is not allowed to open terminals (see ALLOWED_ORIGINS)',
   4404: 'container not found',
-  4409: 'container is not running',
+  4429: 'too many failed attempts, try again in a minute',
 };
 
 /** One shell session. Remount (change `key`) to reconnect. */

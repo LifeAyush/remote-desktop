@@ -195,6 +195,7 @@ class DemoRuntime(ContainerRuntime):
 
     def open_shell(self, task_id: str) -> Shell:
         task = self.get_task(task_id)
+        self._guard(task, "shell")
         if task.status != "running":
             raise Conflict(f"{task.name} is not running")
         return DemoShell(task)

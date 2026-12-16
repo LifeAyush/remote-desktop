@@ -111,7 +111,7 @@ const TaskTable = ({ tasks, loading, busyId, onAction, onViewLogs, onOpenTermina
                       <Box className="flex items-center gap-1">
                         {t.name}
                         {t.protected && (
-                          <Tooltip title="Part of this stack. Stop and remove are disabled.">
+                          <Tooltip title="Part of this stack. Stop, restart, kill, remove and terminal are disabled.">
                             <LockIcon sx={{ fontSize: 14 }} color="disabled" />
                           </Tooltip>
                         )}
@@ -146,7 +146,7 @@ const TaskTable = ({ tasks, loading, busyId, onAction, onViewLogs, onOpenTermina
                           <Action title="Logs" onClick={() => onViewLogs(t)} color="primary">
                             <ArticleIcon fontSize="small" />
                           </Action>
-                          <Action title="Terminal" onClick={() => onOpenTerminal(t)} disabled={!running}>
+                          <Action title="Terminal" onClick={() => onOpenTerminal(t)} disabled={!running || t.protected}>
                             <TerminalIcon fontSize="small" />
                           </Action>
                           {running ? (

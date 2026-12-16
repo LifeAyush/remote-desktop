@@ -6,7 +6,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        hide_input_in_errors=True,  # a rejected token must not end up in the logs
+    )
 
     # Every API call and terminal session must present this token. There is
     # no default: anything that can reach the Docker socket is root on the host.
@@ -16,7 +20,8 @@ class Settings(BaseSettings):
     # fake containers, for tests and for trying the UI without Docker.
     RUNTIME: Literal["docker", "demo"] = "docker"
 
-    # Only used when the frontend is served from another origin (local dev).
+    # Other origins that may call the API or open a terminal (local dev).
+    # Same-origin requests, as behind the bundled nginx, need no entry.
     ALLOWED_ORIGINS: List[str] = ["http://localhost:3000"]
 
     # Host ports for new containers are bound to this address.
